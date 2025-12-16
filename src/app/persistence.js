@@ -1,29 +1,29 @@
 import { DATA_VERSION, STORAGE_KEY } from './constants'
 import { runMigrations } from './migrations'
-import { initialState } from './initialState'
+import { createInitialState } from './initialState'
 
 const isBrowser = typeof window !== 'undefined'
 
 export function loadPersistedState() {
   if (!isBrowser) {
-    return initialState
+    return createInitialState()
   }
 
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) {
-      return initialState
+      return createInitialState()
     }
 
     const parsed = JSON.parse(raw)
     if (!parsed?.metadata) {
-      return initialState
+      return createInitialState()
     }
 
     return runMigrations(parsed)
   } catch (error) {
     console.error('Failed to parse stored data. Falling back to defaults.', error) // eslint-disable-line no-console
-    return initialState
+    return createInitialState()
   }
 }
 

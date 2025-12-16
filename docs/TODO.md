@@ -11,12 +11,12 @@
 - [x] Manual test: App loads, can navigate, localStorage persists
 
 ## Milestone 2: Accounts, Categories, Settings
-- [ ] Create default accounts (Cash, MoMo) and categories on first launch
-- [ ] Build Settings page (Business Name, Template Type, Accounts CRUD, Categories CRUD, Data Management placeholders)
-- [ ] Create utils/currency.js (formatCurrency helper)
-- [ ] Create utils/date.js (formatDate, isOverdue helpers)
-- [ ] Create utils/ids.js (UUID generator)
-- [ ] Manual test: Settings page works, defaults created, persistence works
+- [x] Create default accounts (Cash, MoMo) and categories on first launch
+- [x] Build Settings page (Business Name, Template Type, Accounts CRUD, Categories CRUD, Data Management placeholders)
+- [x] Create utils/currency.js (formatCurrency helper)
+- [x] Create utils/date.js (formatDate, isOverdue helpers)
+- [x] Create utils/ids.js (UUID generator)
+- [x] Manual test: Settings page works, defaults created, persistence works
 
 ## Milestone 3: Transactions (Money In/Out/Transfer)
 - [ ] Build Transactions page (filter bar, list, FAB button)

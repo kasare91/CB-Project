@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, useReducer, useState, useEffect } from 'react'
 import { appReducer } from './reducer'
-import { initialState } from './initialState'
 import { loadPersistedState } from './persistence'
 import { useLocalStorageSync } from '../hooks/useLocalStorage'
 
@@ -8,11 +7,7 @@ const AppContext = createContext(null)
 
 export const AppProvider = ({ children }) => {
   const [hydrated, setHydrated] = useState(false)
-  const [state, dispatch] = useReducer(
-    appReducer,
-    initialState,
-    () => loadPersistedState() ?? initialState,
-  )
+  const [state, dispatch] = useReducer(appReducer, undefined, () => loadPersistedState())
 
   useLocalStorageSync(state)
 
