@@ -19,13 +19,13 @@
 - [x] Manual test: Settings page works, defaults created, persistence works
 
 ## Milestone 3: Transactions (Money In/Out/Transfer)
-- [ ] Build Transactions page (filter bar, list, FAB button)
-- [ ] Create TransactionModal (type picker, forms for In/Out/Transfer, validation)
-- [ ] Create TransactionDetailModal (view, edit, delete)
-- [ ] Implement reducer actions (ADD, UPDATE, DELETE, handle transfers as 2 linked transactions)
-- [ ] Implement client-side filters (date, type, category, party, account, search)
-- [ ] Create TransactionList component (reusable)
-- [ ] Manual test: CRUD works, filters work, transfers create 2 linked, color coding correct
+- [x] Build Transactions page (filter bar, list, FAB button)
+- [x] Create TransactionModal (type picker, forms for In/Out/Transfer, validation)
+- [x] Create TransactionDetailModal (view, edit, delete)
+- [x] Implement reducer actions (ADD, UPDATE, DELETE, handle transfers as 2 linked transactions)
+- [x] Implement client-side filters (date, type, category, party, account, search)
+- [x] Create TransactionList component (reusable)
+- [x] Manual test: CRUD works, filters work, transfers create 2 linked, color coding correct
 
 ## Milestone 4: Parties (Customers/Suppliers) with Balance
 - [ ] Build Parties page (tabs, filters, list, FAB button)
