@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ACTIONS } from '@/app/constants'
 import { useAppContext } from '@/app/AppProvider'
 import { formatDateInput } from '@/utils/date'
 import { generateId } from '@/utils/ids'
+import { useToast } from '@/components/common/ToastProvider'
+import {
+  createAttachment,
+  hydrateAttachments,
+  prepareAttachmentsForSave,
+  revokeAttachments,
+} from '@/utils/attachments'
 
 const typeOptions = [
   { id: 'income', label: 'Money In' },
@@ -10,10 +17,23 @@ const typeOptions = [
   { id: 'transfer', label: 'Transfer' },
 ]
 
-const TransactionModal = ({ isOpen, mode, context, onClose }) => {
+const quickDueDateOptions = [
+  { id: 'today', label: 'Today', days: 0 },
+  { id: 'plus7', label: '+7 days', days: 7 },
+  { id: 'plus14', label: '+14 days', days: 14 },
+  { id: 'plus30', label: '+30 days', days: 30 },
+]
+
+const MAX_ATTACHMENTS = 3
+
+const TransactionModal = ({ isOpen, mode, context, onClose, initialType = 'income' }) => {
   const { state, dispatch } = useAppContext()
-  const [form, setForm] = useState(() => buildDefaultForm(state))
+  const partyOptions = state.parties.filter((party) => !party.isDeleted)
+  const [form, setForm] = useState(() => buildDefaultForm(state, initialType))
   const [error, setError] = useState('')
+  const [attachmentError, setAttachmentError] = useState('')
+  const tempAttachmentsRef = useRef([])
+  const { showToast } = useToast()
 
   const isEdit = mode === 'edit'
 
@@ -28,10 +48,22 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
 
   useEffect(() => {
     if (isOpen) {
-      setForm(buildFormFromContext(state, context))
+      setForm(buildFormFromContext(state, context, initialType))
       setError('')
+      setAttachmentError('')
     }
-  }, [isOpen, context, state])
+  }, [isOpen, context, state, initialType])
+
+  useEffect(() => {
+    tempAttachmentsRef.current = form.attachments.filter((attachment) => attachment?.__temp)
+  }, [form.attachments])
+
+  useEffect(() => {
+    if (!isOpen && tempAttachmentsRef.current.length) {
+      revokeAttachments(tempAttachmentsRef.current)
+      tempAttachmentsRef.current = []
+    }
+  }, [isOpen])
 
   const handleTypeChange = (nextType) => {
     if (isEdit) return
@@ -51,6 +83,49 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
     setForm((current) => ({ ...current, [field]: value }))
   }
 
+  const handleDueDatePreset = (days) => {
+    const baseDate = form.date ? new Date(form.date) : new Date()
+    const next = new Date(baseDate)
+    next.setDate(baseDate.getDate() + days)
+    handleChange('dueDate', formatDateInput(next))
+  }
+
+  const handleAttachmentChange = async (event) => {
+    const files = Array.from(event.target.files || [])
+    if (!files.length) return
+    const remainingSlots = MAX_ATTACHMENTS - form.attachments.length
+    if (remainingSlots <= 0) {
+      setAttachmentError('Maximum number of attachments reached.')
+      event.target.value = ''
+      return
+    }
+    const filesToUse = files.slice(0, remainingSlots)
+    try {
+      const created = await Promise.all(filesToUse.map((file) => createAttachment(file)))
+      setForm((current) => ({
+        ...current,
+        attachments: [...current.attachments, ...created],
+      }))
+      setAttachmentError('')
+    } catch (fileError) {
+      setAttachmentError(fileError.message || 'Failed to add attachment.')
+    } finally {
+      event.target.value = ''
+    }
+  }
+
+  const handleRemoveAttachment = (attachmentId) => {
+    setForm((current) => {
+      const nextAttachments = current.attachments.filter((attachment) => attachment.id !== attachmentId)
+      const removed = current.attachments.find((attachment) => attachment.id === attachmentId)
+      if (removed) {
+        revokeAttachments([removed])
+      }
+      return { ...current, attachments: nextAttachments }
+    })
+    setAttachmentError('')
+  }
+
   const handleSubmit = (event) => {
     event.preventDefault()
     const validationError = validateForm(form)
@@ -59,17 +134,27 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
       return
     }
 
+    const attachments = prepareAttachmentsForSave(form.attachments)
+
     if (form.type === 'transfer') {
-      const payload = buildTransferPayload(form, context)
+      const payload = buildTransferPayload(form, context, attachments)
       dispatch({
         type: isEdit ? ACTIONS.UPDATE_TRANSACTION : ACTIONS.ADD_TRANSACTION,
         payload,
       })
+      showToast({
+        type: 'success',
+        title: isEdit ? 'Transfer updated' : 'Transfer recorded',
+      })
     } else {
-      const payload = buildMoneyPayload(form, context)
+      const payload = buildMoneyPayload(form, context, attachments)
       dispatch({
         type: isEdit ? ACTIONS.UPDATE_TRANSACTION : ACTIONS.ADD_TRANSACTION,
         payload: [payload],
+      })
+      showToast({
+        type: 'success',
+        title: isEdit ? 'Transaction updated' : 'Transaction added',
       })
     }
 
@@ -214,7 +299,7 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
                   className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 >
                   <option value="">None</option>
-                  {state.parties.map((party) => (
+                  {partyOptions.map((party) => (
                     <option key={party.id} value={party.id}>
                       {party.name}
                     </option>
@@ -256,12 +341,26 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
               {!form.isPaid ? (
                 <label className="flex flex-col gap-1 text-sm font-medium text-slate-700 md:col-span-2">
                   Due date (optional)
-                  <input
-                    type="date"
-                    value={form.dueDate}
-                    onChange={(event) => handleChange('dueDate', event.target.value)}
-                    className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
-                  />
+                  <div className="flex flex-col gap-2">
+                    <input
+                      type="date"
+                      value={form.dueDate}
+                      onChange={(event) => handleChange('dueDate', event.target.value)}
+                      className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {quickDueDateOptions.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700"
+                          onClick={() => handleDueDatePreset(option.days)}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </label>
               ) : null}
             </>
@@ -279,6 +378,60 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
             />
           </label>
         ) : null}
+
+        <div className="rounded-xl border border-slate-200 p-4">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-semibold text-slate-900">Attachments</p>
+              <p className="text-xs text-slate-500">
+                Upload receipts or photos (JPEG/PNG, max 5MB). {form.attachments.length}/{MAX_ATTACHMENTS} used.
+              </p>
+            </div>
+            <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:text-slate-900">
+              <input
+                type="file"
+                accept="image/jpeg,image/png"
+                multiple
+                className="hidden"
+                onChange={handleAttachmentChange}
+              />
+              Upload
+            </label>
+          </div>
+          {attachmentError ? <p className="mt-2 text-sm text-rose-600">{attachmentError}</p> : null}
+          {form.attachments.length ? (
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {form.attachments.map((attachment) => {
+                const previewSrc = attachment.dataUrl || attachment.objectURL
+                if (!previewSrc) {
+                  return null
+                }
+                return (
+                  <div
+                    key={attachment.id}
+                    className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                  >
+                    <img src={previewSrc} alt={attachment.fileName} className="h-24 w-full object-cover" />
+                    <button
+                      type="button"
+                      className="absolute right-1 top-1 rounded-full bg-white/80 p-1 text-xs font-semibold text-slate-600 shadow"
+                      onClick={() => handleRemoveAttachment(attachment.id)}
+                      aria-label={`Remove ${attachment.fileName}`}
+                    >
+                      ✕
+                    </button>
+                    <p className="truncate px-2 py-1 text-xs text-slate-600">{attachment.fileName}</p>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
+            <p className="mt-3 text-xs text-slate-500">No attachments yet.</p>
+          )}
+          <p className="mt-3 text-xs text-slate-500">
+            Images are stored in your browser. Clearing cache or using another device may remove them.
+          </p>
+        </div>
 
         <div className="flex justify-end gap-3 pt-2">
           <button
@@ -300,14 +453,19 @@ const TransactionModal = ({ isOpen, mode, context, onClose }) => {
   )
 }
 
-const buildDefaultForm = (state) => {
+const buildDefaultForm = (state, initialType = 'income') => {
   const today = formatDateInput(new Date())
+  const type = initialType
+  const categorySource =
+    type === 'expense'
+      ? state.categories.filter((category) => category.type === 'expense')
+      : state.categories.filter((category) => category.type === 'income')
   return {
-    type: 'income',
+    type,
     date: today,
     description: '',
     amount: '',
-    categoryId: state.categories.find((category) => category.type === 'income')?.id || '',
+    categoryId: categorySource[0]?.id || '',
     partyId: '',
     accountId: state.accounts[0]?.id || '',
     isPaid: true,
@@ -315,12 +473,13 @@ const buildDefaultForm = (state) => {
     notes: '',
     fromAccountId: '',
     toAccountId: '',
+    attachments: [],
   }
 }
 
-const buildFormFromContext = (state, context) => {
+const buildFormFromContext = (state, context, initialType = 'income') => {
   if (!context || !context.transactions?.length) {
-    return buildDefaultForm(state)
+    return buildDefaultForm(state, initialType)
   }
   const base = context.transactions[0]
   if (context.type === 'transfer') {
@@ -339,6 +498,7 @@ const buildFormFromContext = (state, context) => {
       accountId: '',
       isPaid: true,
       dueDate: '',
+      attachments: hydrateAttachments(base.attachments || []),
     }
   }
   return {
@@ -354,6 +514,7 @@ const buildFormFromContext = (state, context) => {
     notes: base.notes || '',
     fromAccountId: '',
     toAccountId: '',
+    attachments: hydrateAttachments(base.attachments || []),
   }
 }
 
@@ -369,24 +530,26 @@ const validateForm = (form) => {
   return ''
 }
 
-const buildMoneyPayload = (form, context) => {
+const buildMoneyPayload = (form, context, attachments = []) => {
   const transaction = context?.transactions?.[0]
   return {
     id: transaction?.id,
     type: form.type,
     date: form.date,
     description: form.description,
-    amount: Number(form.amount),
+    amount: Math.round(Number(form.amount) * 100) / 100,
     categoryId: form.categoryId || null,
     partyId: form.partyId || null,
     accountId: form.isPaid ? form.accountId : null,
-    paidAmount: form.isPaid ? Number(form.amount) : 0,
+    paidAmount: form.isPaid ? Math.round(Number(form.amount) * 100) / 100 : 0,
     dueDate: form.isPaid ? null : form.dueDate || null,
     notes: form.notes || '',
+    attachments,
+    workItemId: null,
   }
 }
 
-const buildTransferPayload = (form, context) => {
+const buildTransferPayload = (form, context, attachments = []) => {
   const transferId =
     context?.transactions?.[0]?.transferId || generateId()
 
@@ -395,13 +558,15 @@ const buildTransferPayload = (form, context) => {
     type: 'transfer',
     date: form.date,
     description: form.description,
-    amount: Number(form.amount),
+    amount: Math.round(Number(form.amount) * 100) / 100,
     accountId: form.fromAccountId,
     fromAccountId: form.fromAccountId,
     toAccountId: form.toAccountId,
     transferId,
-    direction: 'out',
+    direction: 'out', // Not in SPEC; added for UI color-coding
     notes: form.notes || '',
+    attachments,
+    workItemId: null,
   }
 
   const credit = {
@@ -409,13 +574,15 @@ const buildTransferPayload = (form, context) => {
     type: 'transfer',
     date: form.date,
     description: form.description,
-    amount: Number(form.amount),
+    amount: Math.round(Number(form.amount) * 100) / 100,
     accountId: form.toAccountId,
     fromAccountId: form.fromAccountId,
     toAccountId: form.toAccountId,
     transferId,
-    direction: 'in',
+    direction: 'in', // Not in SPEC; added for UI color-coding
     notes: form.notes || '',
+    attachments,
+    workItemId: null,
   }
 
   return [debit, credit]

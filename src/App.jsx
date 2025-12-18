@@ -12,26 +12,32 @@ import ProductDetailPage from '@/features/inventory/ProductDetailPage'
 import ReportsPage from '@/features/reports/ReportsPage'
 import SettingsPage from '@/features/settings/SettingsPage'
 import NotFoundPage from '@/features/misc/NotFoundPage'
+import { ToastProvider } from '@/components/common/ToastProvider'
+import ErrorBoundary from '@/components/common/ErrorBoundary'
 
 const App = () => {
   return (
     <AppProvider>
       <BrowserRouter>
-        <AppLayout>
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/transactions" element={<TransactionsPage />} />
-            <Route path="/parties" element={<PartiesPage />} />
-            <Route path="/parties/:partyId" element={<PartyDetailPage />} />
-            <Route path="/work-items" element={<WorkItemsPage />} />
-            <Route path="/work-items/:workItemId" element={<WorkItemDetailPage />} />
-            <Route path="/inventory" element={<InventoryPage />} />
-            <Route path="/inventory/products/:productId" element={<ProductDetailPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </AppLayout>
+        <ErrorBoundary>
+          <ToastProvider>
+            <AppLayout>
+              <Routes>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/transactions" element={<TransactionsPage />} />
+                <Route path="/parties" element={<PartiesPage />} />
+                <Route path="/parties/:partyId" element={<PartyDetailPage />} />
+                <Route path="/work-items" element={<WorkItemsPage />} />
+                <Route path="/work-items/:workItemId" element={<WorkItemDetailPage />} />
+                <Route path="/inventory" element={<InventoryPage />} />
+                <Route path="/inventory/products/:productId" element={<ProductDetailPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </AppLayout>
+          </ToastProvider>
+        </ErrorBoundary>
       </BrowserRouter>
     </AppProvider>
   )

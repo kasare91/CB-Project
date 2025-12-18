@@ -16,6 +16,8 @@ const addEntities = (collection, payload) => {
       id: entity.id ?? generateId(),
       createdAt: entity.createdAt ?? timestamp,
       updatedAt: timestamp,
+      isDeleted: entity.isDeleted ?? false,
+      deletedAt: entity.deletedAt ?? null,
     }
   })
   return [...items, ...collection]
@@ -48,6 +50,26 @@ const deleteEntities = (collection, payload) => {
   return collection.filter((item) => !ids.has(item.id))
 }
 
+const softDeleteEntities = (collection, payload) => {
+  const ids = new Set(
+    toArray(payload)
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
+      .filter(Boolean),
+  )
+  if (!ids.size) return collection
+  const timestamp = nowISO()
+  return collection.map((item) => {
+    if (!ids.has(item.id)) return item
+    if (item.isDeleted) return item
+    return {
+      ...item,
+      isDeleted: true,
+      deletedAt: timestamp,
+      updatedAt: timestamp,
+    }
+  })
+}
+
 const applySettingsUpdate = (settings, updates) => {
   if (!updates) return settings
   return {
@@ -74,16 +96,8 @@ const updateProductStock = (products, move, direction = 'add') => {
   if (!move?.productId) return products
   return products.map((product) => {
     if (product.id !== move.productId) return product
-    const qty = Number(move.quantity || 0)
-    let delta = qty
-
-    if (move.type === 'out') {
-      delta = -Math.abs(qty)
-    } else if (move.type === 'adjustment') {
-      delta = qty
-    }
-
-    const adjustment = direction === 'remove' ? -delta : delta
+    const baseDelta = getStockDelta(move)
+    const adjustment = direction === 'remove' ? -baseDelta : baseDelta
 
     return {
       ...product,
@@ -92,6 +106,94 @@ const updateProductStock = (products, move, direction = 'add') => {
     }
   })
 }
+
+const getStockDelta = (move = {}) => {
+  const qty = Number(move.quantity || 0)
+  if (move.type === 'out') {
+    return -Math.abs(qty)
+  }
+  if (move.type === 'adjustment') {
+    return qty
+  }
+  return Math.abs(qty)
+}
+
+const wouldCreateNegativeStock = (products = [], move = {}) => {
+  if (!move.productId) return false
+  const product = products.find((item) => item.id === move.productId)
+  if (!product) return false
+  const next = Number(product.currentStock || 0) + getStockDelta(move)
+  return next < 0
+}
+
+const applyStockMovesSafely = (products = [], moves = []) => {
+  let snapshot = products
+  const applied = []
+  moves.forEach((move) => {
+    if (wouldCreateNegativeStock(snapshot, move)) {
+      if (import.meta.env?.DEV) {
+        console.warn(`Skipping stock move ${move.id || ''} to prevent negative stock.`)
+      }
+      return
+    }
+    applied.push(move)
+    snapshot = updateProductStock(snapshot, move, 'add')
+  })
+  return {
+    appliedMoves: applied,
+    nextProducts: snapshot,
+  }
+}
+
+const extractIds = (payload) =>
+  toArray(payload)
+    .map((entry) => (typeof entry === 'string' ? entry : entry?.id))
+    .filter(Boolean)
+
+const canDeleteParty = (state, partyId) => {
+  if (!partyId) return false
+  const transactionsUsingParty = state.transactions.some((txn) => txn.partyId === partyId)
+  const workItemsUsingParty = state.workItems.some(
+    (item) => item.partyId === partyId && !item.isDeleted,
+  )
+  return !(transactionsUsingParty || workItemsUsingParty)
+}
+
+const canDeleteWorkItem = (state, workItemId) => {
+  if (!workItemId) return false
+  const transactionsUsingWorkItem = state.transactions.some(
+    (txn) => txn.workItemId === workItemId,
+  )
+  const stockMovesUsingWorkItem = state.stockMoves.some(
+    (move) => move.workItemId === workItemId && !move.isDeleted,
+  )
+  return !(transactionsUsingWorkItem || stockMovesUsingWorkItem)
+}
+
+const canDeleteProduct = (state, productId) => {
+  if (!productId) return false
+  const product = state.products.find((item) => item.id === productId)
+  if (!product) return false
+  if (Number(product.currentStock || 0) > 0) {
+    return false
+  }
+  const hasMoves = state.stockMoves.some(
+    (move) => move.productId === productId && !move.isDeleted,
+  )
+  return !hasMoves
+}
+
+const isAccountReferenced = (state, accountId) =>
+  state.transactions.some(
+    (txn) =>
+      txn.accountId === accountId ||
+      txn.fromAccountId === accountId ||
+      txn.toAccountId === accountId,
+  )
+
+const isCategoryReferenced = (state, categoryId) =>
+  state.transactions.some((txn) => txn.categoryId === categoryId) ||
+  state.products.some((product) => product.categoryId === categoryId)
 
 const hydrateState = (payload) => {
   if (!payload) return createInitialState()
@@ -131,11 +233,20 @@ export function appReducer(state, action) {
         ...state,
         parties: updateEntities(state.parties, action.payload),
       }
-    case ACTIONS.DELETE_PARTY:
+    case ACTIONS.DELETE_PARTY: {
+      const targetIds = extractIds(action.payload)
+      const deletableIds = targetIds.filter((id) => canDeleteParty(state, id))
+      if (!deletableIds.length) {
+        if (import.meta.env?.DEV && targetIds.length) {
+          console.warn('Blocked party deletion because it is still referenced.')
+        }
+        return state
+      }
       return {
         ...state,
-        parties: deleteEntities(state.parties, action.payload),
+        parties: softDeleteEntities(state.parties, deletableIds),
       }
+    }
     case ACTIONS.ADD_WORK_ITEM:
       return {
         ...state,
@@ -151,11 +262,20 @@ export function appReducer(state, action) {
         ...state,
         workItems: applyWorkItemStatus(state.workItems, action.payload || {}),
       }
-    case ACTIONS.DELETE_WORK_ITEM:
+    case ACTIONS.DELETE_WORK_ITEM: {
+      const targetIds = extractIds(action.payload)
+      const deletableIds = targetIds.filter((id) => canDeleteWorkItem(state, id))
+      if (!deletableIds.length) {
+        if (import.meta.env?.DEV && targetIds.length) {
+          console.warn('Blocked work item deletion because it is still referenced.')
+        }
+        return state
+      }
       return {
         ...state,
-        workItems: deleteEntities(state.workItems, action.payload),
+        workItems: softDeleteEntities(state.workItems, deletableIds),
       }
+    }
     case ACTIONS.ADD_PRODUCT:
       return {
         ...state,
@@ -166,26 +286,37 @@ export function appReducer(state, action) {
         ...state,
         products: updateEntities(state.products, action.payload),
       }
-    case ACTIONS.DELETE_PRODUCT:
+    case ACTIONS.DELETE_PRODUCT: {
+      const targetIds = extractIds(action.payload)
+      const deletableIds = targetIds.filter((id) => canDeleteProduct(state, id))
+      if (!deletableIds.length) {
+        if (import.meta.env?.DEV && targetIds.length) {
+          console.warn('Blocked product deletion because it still has stock or linked moves.')
+        }
+        return state
+      }
       return {
         ...state,
-        products: deleteEntities(state.products, action.payload),
+        products: softDeleteEntities(state.products, deletableIds),
       }
+    }
     case ACTIONS.ADD_STOCK_MOVE: {
       const movePayload = toArray(action.payload).map((move) => ({
         ...move,
         id: move.id ?? generateId(),
         createdAt: move.createdAt ?? nowISO(),
         updatedAt: nowISO(),
+        isDeleted: move.isDeleted ?? false,
+        deletedAt: move.deletedAt ?? null,
       }))
-      const productsAfterMoves = movePayload.reduce(
-        (products, move) => updateProductStock(products, move, 'add'),
-        state.products,
-      )
+      const { appliedMoves, nextProducts } = applyStockMovesSafely(state.products, movePayload)
+      if (!appliedMoves.length) {
+        return state
+      }
       return {
         ...state,
-        stockMoves: [...movePayload, ...state.stockMoves],
-        products: productsAfterMoves,
+        stockMoves: [...appliedMoves, ...state.stockMoves],
+        products: nextProducts,
       }
     }
     case ACTIONS.DELETE_STOCK_MOVE: {
@@ -220,11 +351,21 @@ export function appReducer(state, action) {
         accounts: addEntities(state.accounts, payload),
       }
     }
-    case ACTIONS.DELETE_ACCOUNT:
+    case ACTIONS.DELETE_ACCOUNT: {
+      const deletableIds = extractIds(action.payload).filter(
+        (id) => !isAccountReferenced(state, id),
+      )
+      if (!deletableIds.length) {
+        if (import.meta.env?.DEV && extractIds(action.payload).length) {
+          console.warn('Blocked account deletion because it is still referenced.')
+        }
+        return state
+      }
       return {
         ...state,
-        accounts: deleteEntities(state.accounts, action.payload),
+        accounts: deleteEntities(state.accounts, deletableIds),
       }
+    }
     case ACTIONS.UPSERT_CATEGORY: {
       const payload = action.payload ?? {}
       const existing = state.categories.find((item) => item.id === payload.id)
@@ -239,11 +380,21 @@ export function appReducer(state, action) {
         categories: addEntities(state.categories, payload),
       }
     }
-    case ACTIONS.DELETE_CATEGORY:
+    case ACTIONS.DELETE_CATEGORY: {
+      const deletableIds = extractIds(action.payload).filter(
+        (id) => !isCategoryReferenced(state, id),
+      )
+      if (!deletableIds.length) {
+        if (import.meta.env?.DEV && extractIds(action.payload).length) {
+          console.warn('Blocked category deletion because it is still referenced.')
+        }
+        return state
+      }
       return {
         ...state,
-        categories: deleteEntities(state.categories, action.payload),
+        categories: deleteEntities(state.categories, deletableIds),
       }
+    }
     case ACTIONS.UPDATE_SETTINGS:
       return {
         ...state,
@@ -257,7 +408,6 @@ export function appReducer(state, action) {
       return createInitialState()
     default:
       if (import.meta.env?.DEV) {
-        // eslint-disable-next-line no-console
         console.warn(`Unhandled action type: ${action.type}`)
       }
       return state

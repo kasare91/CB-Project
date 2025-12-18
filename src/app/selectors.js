@@ -10,7 +10,9 @@ const parseDate = (value) => {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-const getTransactionDirection = (transaction) => {
+const filterActive = (items = []) => items.filter((item) => !item?.isDeleted)
+
+export const getTransactionDirection = (transaction) => {
   if (transaction?.direction) {
     return transaction.direction
   }
@@ -63,6 +65,7 @@ export const selectPartyReceivable = (
   workItems = [],
 ) => {
   if (!partyId) return 0
+  const activeWorkItems = filterActive(workItems)
 
   const receivableFromTransactions = transactions.reduce((sum, txn) => {
     if (
@@ -75,7 +78,7 @@ export const selectPartyReceivable = (
     return sum
   }, 0)
 
-  const receivableFromWorkItems = workItems.reduce((sum, workItem) => {
+  const receivableFromWorkItems = activeWorkItems.reduce((sum, workItem) => {
     if (workItem.partyId !== partyId) return sum
     const { outstanding } = getWorkItemPaymentSummary(workItem, transactions)
     return sum + outstanding
@@ -161,6 +164,7 @@ export const isTransactionOverdue = (transaction) => {
 }
 
 export const selectTotalOverdue = (transactions = [], workItems = []) => {
+  const activeWorkItems = filterActive(workItems)
   const overdueTransactions = transactions.reduce((sum, txn) => {
     if (
       isTransactionOverdue(txn) &&
@@ -171,7 +175,7 @@ export const selectTotalOverdue = (transactions = [], workItems = []) => {
     return sum
   }, 0)
 
-  const overdueWorkItems = workItems.reduce((sum, workItem) => {
+  const overdueWorkItems = activeWorkItems.reduce((sum, workItem) => {
     const { paidAmount } = getWorkItemPaymentSummary(workItem, transactions)
     if (isWorkItemOverdue(workItem, paidAmount)) {
       return sum + Math.max(Number(workItem.totalAmount) - paidAmount, 0)
@@ -184,6 +188,7 @@ export const selectTotalOverdue = (transactions = [], workItems = []) => {
 
 export const isPartyOverdue = (partyId, transactions = [], workItems = []) => {
   if (!partyId) return false
+  const activeWorkItems = filterActive(workItems)
 
   const hasOverdueTransactions = transactions.some(
     (txn) => txn.partyId === partyId && isTransactionOverdue(txn),
@@ -193,7 +198,7 @@ export const isPartyOverdue = (partyId, transactions = [], workItems = []) => {
     return true
   }
 
-  return workItems.some((workItem) => {
+  return activeWorkItems.some((workItem) => {
     if (workItem.partyId !== partyId) {
       return false
     }

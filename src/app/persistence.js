@@ -22,7 +22,7 @@ export function loadPersistedState() {
 
     return runMigrations(parsed)
   } catch (error) {
-    console.error('Failed to parse stored data. Falling back to defaults.', error) // eslint-disable-line no-console
+    console.error('Failed to parse stored data. Falling back to defaults.', error)
     return createInitialState()
   }
 }
@@ -43,6 +43,6 @@ export function savePersistedState(state) {
     }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prepared))
   } catch (error) {
-    console.error('Failed to persist data to localStorage', error) // eslint-disable-line no-console
+    console.error('Failed to persist data to localStorage', error)
   }
 }

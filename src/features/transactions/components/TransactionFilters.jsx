@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 
 const datePresets = [
   { id: 'today', label: 'Today', range: () => makeRange(0, 0) },
@@ -7,7 +8,18 @@ const datePresets = [
   { id: 'last_month', label: 'Last Month', range: () => makeMonthRange(-1) },
 ]
 
-const TransactionFilters = ({ filters, onChange, onReset, accounts, categories, parties }) => {
+const TransactionFilters = ({
+  filters,
+  onChange,
+  onReset,
+  accounts,
+  categories,
+  parties,
+  resultCount = 0,
+}) => {
+  const [searchValue, setSearchValue] = useState(filters.search)
+  const debouncedSearch = useDebouncedValue(searchValue, 300)
+
   const activePreset = useMemo(() => {
     const preset = datePresets.find((item) => item.id === filters.datePreset)
     return preset?.id ?? 'custom'
@@ -24,6 +36,15 @@ const TransactionFilters = ({ filters, onChange, onReset, accounts, categories, 
       filters.search === ''
     )
   }, [filters, activePreset])
+
+  useEffect(() => {
+    setSearchValue(filters.search)
+  }, [filters.search])
+
+  useEffect(() => {
+    if (debouncedSearch === filters.search) return
+    onChange({ search: debouncedSearch })
+  }, [debouncedSearch, filters.search, onChange])
 
   const handlePreset = (preset) => {
     const { start, end } = preset.range()
@@ -161,8 +182,8 @@ const TransactionFilters = ({ filters, onChange, onReset, accounts, categories, 
           Search description
           <input
             type="text"
-            value={filters.search}
-            onChange={(event) => updateField('search', event.target.value)}
+            value={searchValue}
+            onChange={(event) => setSearchValue(event.target.value)}
             placeholder="Search description or notes"
             className="rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-100"
           />
@@ -171,7 +192,7 @@ const TransactionFilters = ({ filters, onChange, onReset, accounts, categories, 
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
         <p>
-          Showing entries from <strong>{filters.startDate || 'start'}</strong> to{' '}
+          Showing <strong>{resultCount}</strong> entries from <strong>{filters.startDate || 'start'}</strong> to{' '}
           <strong>{filters.endDate || 'present'}</strong>
         </p>
         {hasFiltersApplied ? (

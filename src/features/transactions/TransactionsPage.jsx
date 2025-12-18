@@ -41,6 +41,10 @@ const TransactionsPage = () => {
   const categoriesMap = useMemo(() => mapById(state.categories), [state.categories])
   const partiesMap = useMemo(() => mapById(state.parties), [state.parties])
   const accountsMap = useMemo(() => mapById(state.accounts), [state.accounts])
+  const partyOptions = useMemo(
+    () => state.parties.filter((party) => !party.isDeleted),
+    [state.parties],
+  )
 
   const filteredTransactions = useMemo(
     () => filterTransactions(state.transactions, filters),
@@ -119,7 +123,8 @@ const TransactionsPage = () => {
           onReset={resetFilters}
           accounts={state.accounts}
           categories={state.categories}
-          parties={state.parties}
+          parties={partyOptions}
+          resultCount={sortedTransactions.length}
         />
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-0">

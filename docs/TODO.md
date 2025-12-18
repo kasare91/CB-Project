@@ -99,6 +99,25 @@
 - [ ] Test PWA (build, preview, check Lighthouse, test offline, test Add to Home Screen)
 - [ ] Manual test: Service worker registers, offline works, install prompt shows, Lighthouse score > 90
 
+## Milestone 13: Security 
+ - [ ] Implement App Lock (PIN + auto-lock on inactivity + lock on tab switch)
+
+ - [ ] Add optional encryption toggle (AES-GCM) OR defer with documented limitation
+
+ - [ ] Implement Import/Restore validation + pre-import summary + rollback snapshot
+
+ - [ ] Implement audit fields (createdAt/updatedAt) and soft delete rules
+
+ - [ ] Block deletion of referenced records (parties/work items/products)
+
+ - [ ] Enforce XSS-safe rendering (ban dangerouslySetInnerHTML/eval)
+
+ - [ ] Add Settings > Privacy screen (local-only storage + export warning)
+
+
+
+
+
 ## Final Code Review
 - [ ] Run full Code Review Checklist (data integrity, edge cases, performance, accessibility, UI consistency, code quality, testing)
 - [ ] Fix any issues found

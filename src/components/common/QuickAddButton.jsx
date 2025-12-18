@@ -35,7 +35,6 @@ const QuickAddButton = () => {
                   type="button"
                   className="w-full rounded-xl border border-dashed border-slate-300 px-3 py-2 text-left text-sm text-slate-500 transition hover:border-brand-400 hover:bg-brand-50 hover:text-brand-700"
                   onClick={() => {
-                    // eslint-disable-next-line no-console
                     console.info(`Quick action "${action.id}" will open once form flows exist`)
                   }}
                   disabled

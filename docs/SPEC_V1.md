@@ -1335,4 +1335,721 @@ TODO.md
 ---
 
 **End of TODO.md**
+
+## Security & Privacy
+Protects against (in scope):
+
+Someone casually opening the app on a shared device
+
+Accidental edits/deletes and “silent” tampering
+
+Data loss from browser cache clearing or phone/laptop change (via backups)
+
+Malicious or corrupted backup imports
+
+Accidental exposure via exports (by offering optional encryption)
+
+Not fully protectable (out of scope):
+
+Malware, rooted/jailbroken devices, or an attacker with full OS access
+
+Anyone with direct access to the browser profile and developer tools
+
+Advanced reverse engineering of the frontend bundle
+
+Data Classification and Minimization
+
+The app may store business-sensitive information (customer names/phones, transaction history, amounts). Data collection is minimized:
+
+Required: transaction amounts, dates, payment method, and basic party identity
+
+Optional: party phone, notes, attachments metadata
+
+Avoid: storing sensitive government IDs, card details, or unnecessary personal details
+
+Attachments: The MVP should not store large binary images inside LocalStorage. Attachments are stored as lightweight metadata and references (see Attachments section).
+
+App Lock (Basic Confidentiality Control)
+
+The app provides an optional App Lock to prevent casual access.
+
+Design
+
+User can enable a PIN (4–8 digits).
+
+Auto-lock after configurable inactivity (default 2 minutes) and on app background/visibility change.
+
+Lock applies to the UI and prevents showing data until unlocked.
+
+PIN is not recoverable; user can reset the app (with warning) if they forget it.
+
+Acceptance Criteria
+
+AC-L1: When App Lock is enabled, reopening the app shows a lock screen before any balances, names, or amounts are visible.
+
+AC-L2: After X minutes of inactivity (default 2), the app locks and requires PIN to view data.
+
+AC-L3: Switching tabs/minimizing the browser triggers a lock on return (within 5 seconds).
+
+AC-L4: Wrong PIN attempts show an error and do not reveal any data.
+
+AC-L5: Disabling App Lock requires entering the current PIN.
+
+Optional Encryption for Stored Data and Exports (Strongly Recommended)
+
+Because LocalStorage is plaintext, the MVP offers optional encryption using the Web Crypto API.
+
+Design
+
+Toggle: “Encrypt my data (recommended)”
+
+When enabled:
+
+App state is encrypted before writing to LocalStorage.
+
+Backup exports are encrypted by default.
+
+Encryption algorithm: AES-GCM
+
+Key derivation: PBKDF2 with a per-user salt (stored) and reasonable iterations (implementation-defined).
+
+Passphrase is never stored; it is held in memory for the session only.
+
+If encryption is enabled and passphrase is not provided, the app stays locked (cannot load data).
+
+Acceptance Criteria
+
+AC-E1: With encryption enabled, LocalStorage values for app state do not contain readable names, phone numbers, descriptions, or amounts in plaintext.
+
+AC-E2: Encrypted backups cannot be restored without the correct passphrase.
+
+AC-E3: Entering a wrong passphrase does not crash the app and shows a clear “Incorrect passphrase” message.
+
+AC-E4: User can export an encrypted backup file and restore it successfully on a fresh browser install.
+
+AC-E5: Disabling encryption requires the passphrase and re-saves data unencrypted only after explicit confirmation.
+
+Implementation note: If encryption is too heavy for the first MVP, App Lock + encrypted exports only is acceptable, but must be documented clearly.
+
+Import/Restore Safety (Integrity + Availability)
+
+Backup restore is a primary risk surface. The app must validate and protect against corruption and tampering.
+
+Design
+
+Restore flow:
+
+User selects backup file
+
+App validates schema/version and references
+
+App shows a pre-import summary (record counts, date range)
+
+App creates an automatic rollback snapshot (“pre-restore backup”)
+
+App applies restore only after confirmation
+
+Validation includes:
+
+Schema version compatibility (migrations if supported)
+
+Required fields present
+
+ID uniqueness
+
+Reference integrity (e.g., transactions referencing missing parties)
+
+Date/amount types sanity checks
+
+Size limits (reject unreasonably large files)
+
+Acceptance Criteria
+
+AC-I1: Import rejects invalid JSON and shows a user-friendly error without changing existing data.
+
+AC-I2: Import rejects schema-incompatible backups (wrong version) or offers migration if supported.
+
+AC-I3: Import shows a summary (counts of transactions/parties/work items/products; earliest/latest dates) before applying.
+
+AC-I4: App automatically creates a rollback snapshot before applying restore.
+
+AC-I5: If restore fails mid-way, the app reverts to the rollback snapshot and remains usable.
+
+Audit Trail and Change Safety (Integrity)
+
+To reduce accidental or fraudulent changes, the app tracks basic audit fields and constrains destructive actions.
+
+Design
+
+Every record has: id, createdAt, updatedAt
+
+Optional (if multi-user later): createdBy, updatedBy
+
+Deletion policy:
+
+Prefer soft delete: isDeleted, deletedAt, deleteReason
+
+If hard delete is used, block deletion when referenced by other entities (or cascade safely with warnings)
+
+Period lock (optional MVP-lite):
+
+“Close Day” marks a date as closed, requiring PIN to edit transactions on that date.
+
+Acceptance Criteria
+
+AC-A1: Editing a transaction updates updatedAt and the change is reflected in derived balances immediately.
+
+AC-A2: Deleting a party that has linked transactions is blocked with a clear explanation.
+
+AC-A3: Soft-deleted records do not appear in normal lists but remain in backup exports (flagged as deleted).
+
+AC-A4: If “Close Day” exists: transactions on a closed day cannot be edited without PIN/admin unlock.
+
+XSS and Unsafe Rendering Controls (Confidentiality + Integrity)
+
+Client-side storage is vulnerable to XSS. The MVP must be strict about rendering user input.
+
+Design
+
+Do not use dangerouslySetInnerHTML.
+
+Treat all user-supplied strings (notes, descriptions, party names) as plain text.
+
+No dynamic script injection; no eval or new Function.
+
+Limit attachment previews to safe object URLs created by the app (and revoke them when done).
+
+Acceptance Criteria
+
+AC-X1: The codebase contains no dangerouslySetInnerHTML usage.
+
+AC-X2: User-entered strings are rendered as text and cannot execute scripts.
+
+AC-X3: The app does not store executable HTML in state; free-text fields remain plain strings.
+
+AC-X4: Lint/grep check in CI or pre-commit can detect forbidden patterns (dangerouslySetInnerHTML, eval).
+
+Attachments and Media (Privacy + Performance)
+
+Attachments are optional and must not degrade reliability.
+
+Design
+
+MVP stores only attachment metadata:
+
+filename, type, size, createdAt, and optionally a short-lived object URL
+
+Prefer referencing files transiently rather than persisting heavy binaries in LocalStorage.
+
+If persistent attachments are required later, move to IndexedDB (future enhancement).
+
+Acceptance Criteria
+
+AC-M1: Adding an attachment does not significantly increase LocalStorage usage.
+
+AC-M2: If the user refreshes, attachments that were not persisted do not break the app; the UI shows “Attachment unavailable; please reattach” rather than crashing.
+
+AC-M3: Export/backup includes attachment metadata but not large binaries (unless explicitly implemented).
+
+Privacy Disclosures (User-Facing)
+
+The app must clearly disclose its privacy posture.
+
+Design
+
+Add a Settings > Privacy section explaining:
+
+Data is stored locally
+
+Exports can contain sensitive info
+
+Optional encryption and app lock
+
+Limitations (device compromise risk)
+
+No analytics by default (or if added later, must be opt-in).
+
+Acceptance Criteria
+
+AC-P1: Privacy section exists and accurately describes local-only storage and limitations.
+
+AC-P2: App functions normally with analytics disabled (default).
+
+AC-P3: Export flow warns the user that backups may contain sensitive data and recommends encryption.
+
+Security Testing Checklist (MVP)
+
+Minimum manual checks before release:
+
+Lock enabled → cannot see data on reload
+
+Auto-lock triggers on inactivity and tab switch
+
+Wrong PIN/passphrase → safe error, no crash
+
+Import invalid JSON → rejected, no state change
+
+Import valid backup → summary shown, restore success
+
+Restore failure simulation → rollback snapshot restores prior state
+
+No unsafe HTML rendering paths
+
+Acceptance Criteria
+
+AC-T1: All checks above pass on both desktop Chrome and a mobile browser test (at least one).
+
+---
+
+## G) Security & Privacy Implementation
+
+### App Lock (PIN Protection)
+
+**Purpose**: Prevent casual access to sensitive business data on shared devices.
+
+**Design**:
+- 4-8 digit PIN protection
+- Auto-lock after configurable inactivity (1, 2, 5, 10, or 30 minutes)
+- Manual "Lock now" button
+- PIN hashing with PBKDF2 (100,000 iterations, SHA-256)
+- Change PIN functionality (requires current PIN)
+- Disable App Lock (requires PIN verification)
+
+**Storage**:
+```javascript
+settings.security = {
+  appLockEnabled: boolean,
+  appLockPinHash: string,     // PBKDF2 hash
+  appLockSalt: string,         // Random salt (16 bytes, base64)
+  autoLockMinutes: number,     // 1, 2, 5, 10, or 30
+  exportsEncryptedByDefault: boolean
+}
+```
+
+**Acceptance Criteria**:
+
+**AC-S1**: User can enable App Lock by setting a 4-8 digit PIN with confirmation.
+
+**AC-S2**: PIN is hashed with PBKDF2 (100k iterations, SHA-256) and never stored in plaintext.
+
+**AC-S3**: Auto-lock triggers after configured inactivity period (default 2 minutes).
+
+**AC-S4**: Auto-lock triggers when user switches browser tabs or minimizes window.
+
+**AC-S5**: Locked screen shows PIN entry form with no data visible.
+
+**AC-S6**: Incorrect PIN shows error "Incorrect PIN" without crashing or leaking data.
+
+**AC-S7**: Correct PIN unlocks app and restores full functionality.
+
+**AC-S8**: User can change PIN (requires current PIN verification first).
+
+**AC-S9**: User can disable App Lock (requires PIN verification).
+
+**AC-S10**: Manual "Lock now" button immediately locks the app.
+
+---
+
+### Encrypted Backups (Export/Import)
+
+**Purpose**: Protect business data in backup files that leave the device.
+
+**Design**:
+- AES-GCM encryption for backup files
+- User-provided passphrase (minimum 6 characters)
+- Encrypted exports toggled on/off (default: on)
+- Automatic detection of encrypted vs. plain backups on import
+- Passphrase confirmation on export
+
+**Encryption Details**:
+- Algorithm: AES-GCM (256-bit)
+- Key Derivation: PBKDF2 with 100,000 iterations, SHA-256
+- Random salt: 16 bytes per export
+- Random IV: 12 bytes per export
+- Encrypted payload includes: `{encrypted: true, algorithm, iterations, salt, iv, ciphertext}`
+
+**Acceptance Criteria**:
+
+**AC-E1**: Export modal offers "Encrypt backup (recommended)" checkbox, checked by default if user preference is set.
+
+**AC-E2**: If encryption enabled, user must enter passphrase (min 6 chars) and confirm.
+
+**AC-E3**: Passphrase mismatch shows error "Passphrases do not match."
+
+**AC-E4**: Encrypted backup downloads as JSON with `{encrypted: true, algorithm, salt, iv, ciphertext}` structure.
+
+**AC-E5**: Import automatically detects encrypted backups and prompts for passphrase.
+
+**AC-E6**: Incorrect passphrase shows error "Incorrect passphrase or unsupported file" without crashing.
+
+**AC-E7**: Correct passphrase decrypts backup and proceeds to import confirmation modal.
+
+**AC-E8**: Plain (unencrypted) export shows warning: "Anyone with this file can read your business data."
+
+**AC-E9**: User can toggle "Use encrypted exports by default" preference in Security settings.
+
+**AC-E10**: Browser without Web Crypto API support shows error "Encryption not supported in this browser."
+
+---
+
+### Rollback Protection (Import Safety)
+
+**Purpose**: Allow users to undo failed or unwanted imports.
+
+**Design**:
+- Automatic snapshot before every import (merge or replace)
+- Rollback snapshot stored separately in `localStorage` (`mbcash_v1_rollback`)
+- Rollback banner appears after successful import
+- One-click restore to previous state
+- Rollback snapshot cleared after manual restore or new import
+
+**Acceptance Criteria**:
+
+**AC-R1**: Before every import, system saves current state to rollback storage.
+
+**AC-R2**: After import completes, UI shows rollback banner: "Rollback snapshot saved. Restore it if something looks wrong."
+
+**AC-R3**: Clicking "Restore previous snapshot" restores pre-import state and clears rollback.
+
+**AC-R4**: New import operation overwrites previous rollback snapshot.
+
+**AC-R5**: Rollback snapshot does not persist across browser refresh (stored temporarily).
+
+---
+
+### Enhanced Import Validation
+
+**Purpose**: Prevent corrupt or malicious data from breaking the app.
+
+**Design**:
+- File size limit: 5MB maximum
+- Structure validation: Required keys (transactions, parties, accounts, categories, settings, metadata)
+- Version compatibility check
+- Summary preview with date ranges
+- Merge vs. Replace confirmation with clear warnings
+
+**Acceptance Criteria**:
+
+**AC-V1**: Files larger than 5MB are rejected with error "File too large (max 5MB)."
+
+**AC-V2**: Invalid JSON shows error "Could not parse the selected file. Please select a valid backup JSON."
+
+**AC-V3**: Missing required keys show error "Invalid backup structure. Required fields missing."
+
+**AC-V4**: Import modal shows summary: transaction count, party count, date ranges (earliest → latest).
+
+**AC-V5**: Import modal shows metadata: exported date, app version, data version.
+
+**AC-V6**: Merge mode explanation: "Merge adds new records without touching existing data."
+
+**AC-V7**: Replace mode explanation: "Replace wipes the current workspace and loads the backup."
+
+**AC-V8**: Import confirmation warns: "Importing will modify your current data."
+
+---
+
+### Privacy Disclosures
+
+**Purpose**: Transparent communication about data storage, limitations, and recommendations.
+
+**Design**:
+- Dedicated "Privacy" section in Settings
+- Clear bullet points explaining local-only storage
+- Limitations disclosure (no at-rest encryption yet)
+- Recommendations for device security
+- Link to SECURITY.md documentation
+
+**Privacy Section Content**:
+```
+Privacy
+
+SmallBiz Ledger operates entirely on your device. Understanding how data
+is stored helps you decide when to export, encrypt, or clear information.
+
+• All data (transactions, parties, work items, attachments metadata) lives
+  in this browser.
+
+• No analytics or telemetry runs by default. Nothing is sent to external
+  servers.
+
+• Exports contain the full dataset. Use encrypted exports (recommended)
+  and store them in a secure location.
+
+• App Lock hides balances and names on shared devices. For stronger
+  protection, also secure your device (OS PIN/biometrics).
+
+• Full at-rest encryption for LocalStorage is planned; until then,
+  filesystem access still reveals raw data. Keep devices patched and locked.
+
+See docs/SECURITY.md for the complete security posture and controls.
+```
+
+**Acceptance Criteria**:
+
+**AC-P1**: Settings page includes Privacy section with accurate disclosures.
+
+**AC-P2**: Privacy section explains local-only storage clearly.
+
+**AC-P3**: Privacy section warns about limitations (no at-rest encryption yet).
+
+**AC-P4**: Privacy section recommends encrypted exports and device security.
+
+**AC-P5**: Privacy section states "No analytics by default."
+
+**AC-P6**: Export modal includes warning: "Backups include every transaction, party, and note in this workspace."
+
+---
+
+### Security Settings UI
+
+**Design**:
+- Security section in Settings with two subsections:
+  1. App Lock configuration
+  2. Encrypted exports preference
+- Clear visual separation between enabled/disabled states
+- Inline validation errors
+- Success toasts for all actions
+
+**Acceptance Criteria**:
+
+**AC-U1**: Security section shows App Lock status: "Enabled • Auto-lock after X min" or "Set a 4–8 digit PIN to block casual access."
+
+**AC-U2**: When App Lock disabled, form shows: PIN input, Confirm PIN, Auto-lock timer selector, "Enable App Lock" button.
+
+**AC-U3**: When App Lock enabled, UI shows: Auto-lock timer dropdown, "Lock now" button, Change PIN form, Disable App Lock form.
+
+**AC-U4**: Change PIN form requires: Current PIN, New PIN, Confirm New PIN.
+
+**AC-U5**: Disable App Lock requires PIN confirmation.
+
+**AC-U6**: Encrypted exports toggle is clearly labeled: "Use encrypted exports by default."
+
+**AC-U7**: All security actions show success toasts: "App lock enabled", "PIN updated", "Encrypted exports enabled", etc.
+
+**AC-U8**: All validation errors display inline with red text.
+
+---
+
+## H) QA Sign-Off Checklists
+
+### Milestone 1-2: Core Setup (AC-001, AC-002, AC-010)
+
+**Transactions (AC-001)**
+- [ ] Can create Money In transaction with date, description, category, party, account, amount
+- [ ] Can create Money Out transaction with same fields
+- [ ] Can create Transfer with from/to accounts, amount, description
+- [ ] Transfer creates exactly 2 linked transactions with same transferId
+- [ ] All amounts stored as positive numbers, sign derived from type
+- [ ] Transaction list filters by: date range, type, category, party, account
+- [ ] Transaction list shows correct color coding: green (in), red (out), blue (transfer)
+- [ ] Editing transaction updates derived balances immediately
+- [ ] Deleting transaction shows confirmation modal
+- [ ] Cannot delete transaction linked to WorkItem payment (shows error)
+
+**Parties (AC-002)**
+- [ ] Can create Party with name (required), type, phone, email, notes
+- [ ] Party list filters by: type, search (name/phone), balance status
+- [ ] Customer balance shows receivable (money owed to you)
+- [ ] Supplier balance shows payable (money you owe)
+- [ ] Balance color coding: green (receivable > 0), red (payable > 0), grey (zero)
+- [ ] Overdue flag shows when party has overdue WorkItems or Transactions
+- [ ] Party detail tabs show Transactions and Work Items sorted newest first
+- [ ] Cannot delete Party with linked transactions or work items (shows error)
+
+**Audit Fields (AC-010)**
+- [ ] All entities have: id (UUID), createdAt, updatedAt (ISO timestamps)
+- [ ] createdAt displayed in detail views (small grey text)
+- [ ] updatedAt shown if different from createdAt (e.g., "Edited 2 days ago")
+
+---
+
+### Milestone 3-4: Payments & Work Items (AC-003, AC-004)
+
+**Part-Payments & Due Dates (AC-003)**
+- [ ] Can set dueDate on WorkItem (optional date picker)
+- [ ] Can set dueDate on unpaid Transactions (optional)
+- [ ] WorkItem shows "Overdue" badge if: dueDate < today AND outstanding > 0 AND status != Closed
+- [ ] Party shows "Overdue" badge if any linked item is overdue
+- [ ] Dashboard "Total Overdue" sums all overdue amounts correctly
+- [ ] Recording payment reduces outstanding and clears overdue when outstanding = 0
+
+**Work Items (AC-004)**
+- [ ] Can create WorkItem with: party, description, total, deposit, due date, status, notes
+- [ ] Payment status auto-computed: Paid (>= total), Partial (> 0 and < total), Pending (= 0)
+- [ ] Overdue status: outstanding > 0 AND dueDate < today AND status != Closed
+- [ ] Outstanding = totalAmount - paidAmount
+- [ ] paidAmount = deposit + sum of linked Payment transactions
+- [ ] Can update status: New → In Progress → Ready → Delivered → Closed (can skip steps)
+- [ ] Can record payment from WorkItem detail (creates Payment transaction)
+- [ ] WorkItem list filters by: status, payment status, party, date range
+- [ ] Deleting WorkItem shows confirmation, warns if payments exist
+
+---
+
+### Milestone 5: Inventory (AC-005)
+
+**Inventory Module**
+- [ ] Can enable/disable Inventory in Settings (default: enabled for Trader)
+- [ ] Can create Product with: name, SKU, category, cost, selling price, reorder level, stock
+- [ ] Stock In: Creates expense transaction if paid, increases currentStock
+- [ ] Stock In: If unpaid, creates unpaid expense linked to supplier
+- [ ] Stock Out: Decreases currentStock, validates against negative stock
+- [ ] Stock Out: Cannot remove more than available stock (shows error)
+- [ ] Stock Adjustment: Validates final stock won't be negative
+- [ ] Stock Adjustment: Allows positive or negative quantity adjustments
+- [ ] Product detail shows: current stock, stock value, movement history
+- [ ] Product list shows low stock badge if currentStock <= reorderLevel
+- [ ] Cannot delete Product with stock movements or currentStock > 0 (shows error)
+
+---
+
+### Milestone 6-7: Dashboard & Reports (AC-006, AC-007)
+
+**Dashboard (AC-006)**
+- [ ] Today's Money In calculates correctly from today's income transactions
+- [ ] Today's Money Out calculates correctly from today's expense transactions
+- [ ] Total Overdue sums all overdue WorkItems + overdue Transactions
+- [ ] Active Work Items counts WorkItems where status != Closed
+- [ ] Clicking "Total Overdue" navigates to Parties filtered by Overdue
+- [ ] Clicking "Active Work Items" navigates to Work Items filtered by active
+- [ ] Overdue Alerts shows top 5 parties/items sorted by days overdue DESC
+- [ ] Recent Transactions shows last 10 transactions sorted by date DESC
+- [ ] Quick Action buttons open modals with appropriate defaults
+
+**Reports (AC-007)**
+- [ ] Date range selector works (default: current month)
+- [ ] Summary cards compute: Money In, Money Out, Net Profit, Receivables, Payables
+- [ ] Breakdown sections show category totals correctly
+- [ ] Top Customers shows top 10 by revenue (sorted DESC)
+- [ ] Top Products (Trader) shows top 10 by sales qty/revenue (sorted DESC, limit 10)
+- [ ] Account Balances calculate: initialBalance + in - out + transfers
+- [ ] Transactions CSV has 8 columns: Date, Type, Description, Category, Party, Account, Amount, Notes
+- [ ] Parties CSV has 6 columns: Name, Type, Phone, Email, Balance, Overdue
+- [ ] Work Items CSV has 10 columns: ID, Party, Description, Status, Payment Status, Total, Paid, Outstanding, Due Date, Created
+- [ ] Inventory CSV has 7 columns: Name, SKU, Category, Stock, Cost, Selling, Value
+- [ ] Full Backup JSON includes: transactions, parties, workItems, products, stockMoves, accounts, categories, settings, metadata
+
+---
+
+### Milestone 8-9: Attachments & Data Management (AC-008, AC-009)
+
+**Attachments (AC-008)**
+- [ ] Can attach JPEG/PNG image to Transaction or WorkItem
+- [ ] File validation: max 5MB, JPEG/PNG only
+- [ ] Stores metadata: id, fileName, fileSize, fileType, objectURL, uploadedAt
+- [ ] Thumbnail preview shown in detail view (clickable for full size)
+- [ ] Warning displayed: "Images stored in browser memory, may be lost if cache cleared"
+- [ ] Deleting Transaction/WorkItem revokes objectURLs and removes metadata
+- [ ] Max 3 attachments per transaction/work item
+
+**Backup & Restore (AC-009)**
+- [ ] Data persists to LocalStorage on every change (debounced 500ms)
+- [ ] LocalStorage key is versioned: `mbcash_v1`
+- [ ] Export Full Backup downloads: `mbcash-backup-YYYYMMDD.json`
+- [ ] Import validates structure and version
+- [ ] Import offers Merge (add new) or Replace (clear all) modes
+- [ ] Merge mode skips duplicates by ID
+- [ ] Replace mode clears all data and loads backup
+- [ ] Import confirmation warns: "This will modify your data"
+- [ ] After import, page reloads to refresh state
+- [ ] Clear All Data shows double confirmation modal
+- [ ] Clear All Data wipes LocalStorage and reloads page
+
+---
+
+### Milestone 10-11: Security Features (AC-S*, AC-E*, AC-R*, AC-V*, AC-P*, AC-U*)
+
+**App Lock (AC-S1 through AC-S10)**
+- [ ] Can enable App Lock with 4-8 digit PIN
+- [ ] PIN confirmation required (must match)
+- [ ] PIN stored as PBKDF2 hash (100k iterations, SHA-256), never plaintext
+- [ ] Auto-lock triggers after inactivity period (1, 2, 5, 10, or 30 min)
+- [ ] Auto-lock triggers on tab switch or window minimize
+- [ ] Locked screen shows PIN entry with no data visible
+- [ ] Incorrect PIN shows "Incorrect PIN" error without crashing
+- [ ] Correct PIN unlocks app and restores functionality
+- [ ] Can change PIN (requires current PIN verification)
+- [ ] Can disable App Lock (requires PIN verification)
+- [ ] Manual "Lock now" button immediately locks app
+
+**Encrypted Backups (AC-E1 through AC-E10)**
+- [ ] Export modal offers "Encrypt backup (recommended)" checkbox
+- [ ] Checkbox defaults to user preference (settings.security.exportsEncryptedByDefault)
+- [ ] Encryption requires passphrase min 6 characters with confirmation
+- [ ] Passphrase mismatch shows "Passphrases do not match" error
+- [ ] Encrypted backup has structure: `{encrypted: true, algorithm, salt, iv, ciphertext}`
+- [ ] Import detects encrypted backups automatically
+- [ ] Encrypted import prompts for passphrase
+- [ ] Incorrect passphrase shows "Incorrect passphrase or unsupported file" error
+- [ ] Correct passphrase decrypts and proceeds to import modal
+- [ ] Plain export shows warning: "Anyone with this file can read your business data"
+- [ ] Can toggle "Use encrypted exports by default" in Security settings
+- [ ] Browser without Web Crypto API shows "Encryption not supported" error
+
+**Rollback Protection (AC-R1 through AC-R5)**
+- [ ] Snapshot saved to rollback storage before every import
+- [ ] Rollback banner shows after import: "Rollback snapshot saved. Restore it if something looks wrong."
+- [ ] "Restore previous snapshot" restores pre-import state
+- [ ] Rollback snapshot cleared after restore
+- [ ] New import overwrites previous rollback snapshot
+
+**Import Validation (AC-V1 through AC-V8)**
+- [ ] Files > 5MB rejected with "File too large (max 5MB)" error
+- [ ] Invalid JSON shows "Could not parse the selected file" error
+- [ ] Missing required keys shows "Invalid backup structure" error
+- [ ] Import modal shows summary: counts for transactions, parties, workItems, products, stockMoves
+- [ ] Import modal shows date ranges: earliest → latest for transactions and workItems
+- [ ] Import modal shows metadata: exported date, app version, data version
+- [ ] Merge explanation displayed: "Merge adds new records without touching existing data"
+- [ ] Replace explanation displayed: "Replace wipes the current workspace and loads the backup"
+- [ ] Import confirmation warns: "Importing will modify your current data"
+
+**Privacy Disclosures (AC-P1 through AC-P6)**
+- [ ] Privacy section exists in Settings
+- [ ] Privacy section explains local-only storage
+- [ ] Privacy section warns about limitations (no at-rest encryption yet)
+- [ ] Privacy section recommends encrypted exports and device security
+- [ ] Privacy section states "No analytics by default"
+- [ ] Export modal warns: "Backups include every transaction, party, and note"
+
+**Security UI (AC-U1 through AC-U8)**
+- [ ] Security section shows App Lock status correctly (enabled/disabled)
+- [ ] When disabled, shows: PIN input, Confirm PIN, Auto-lock timer, Enable button
+- [ ] When enabled, shows: Auto-lock timer, Lock now button, Change PIN form, Disable form
+- [ ] Change PIN requires: Current PIN, New PIN, Confirm New PIN
+- [ ] Disable App Lock requires PIN confirmation
+- [ ] Encrypted exports toggle clearly labeled
+- [ ] All security actions show success toasts
+- [ ] All validation errors display inline with red text
+
+---
+
+### Milestone 12: Cross-Browser & Security Testing (AC-T1, AC-X*, AC-M*)
+
+**Security Testing (AC-T1)**
+- [ ] Lock enabled → cannot see data on reload
+- [ ] Auto-lock triggers on inactivity and tab switch
+- [ ] Wrong PIN/passphrase → safe error, no crash
+- [ ] Import invalid JSON → rejected, no state change
+- [ ] Import valid backup → summary shown, restore success
+- [ ] Restore failure simulation → rollback restores prior state
+- [ ] No unsafe HTML rendering paths (no dangerouslySetInnerHTML)
+- [ ] All checks pass on desktop Chrome
+- [ ] All checks pass on at least one mobile browser (Safari iOS or Chrome Android)
+
+**XSS Protection (AC-X1 through AC-X4)**
+- [ ] Codebase contains no `dangerouslySetInnerHTML` usage
+- [ ] User-entered strings rendered as text, cannot execute scripts
+- [ ] App does not store executable HTML in state
+- [ ] Free-text fields remain plain strings
+- [ ] Lint/grep check can detect forbidden patterns (dangerouslySetInnerHTML, eval)
+
+**Attachments & Media (AC-M1 through AC-M3)**
+- [ ] Adding attachment does not significantly increase LocalStorage usage
+- [ ] Refreshing after attachment upload does not break app
+- [ ] UI shows "Attachment unavailable; please reattach" for non-persisted files
+- [ ] Export/backup includes attachment metadata but not large binaries
+
+---
+
 END OF SPEC v1

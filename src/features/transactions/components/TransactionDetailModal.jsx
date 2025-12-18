@@ -2,6 +2,9 @@ import { ACTIONS } from '@/app/constants'
 import { useAppContext } from '@/app/AppProvider'
 import { formatCurrency } from '@/utils/currency'
 import { formatDate } from '@/utils/date'
+import AttachmentGallery from '@/components/common/AttachmentGallery'
+import { useToast } from '@/components/common/ToastProvider'
+import { revokeAttachments } from '@/utils/attachments'
 
 const TransactionDetailModal = ({
   transaction,
@@ -13,6 +16,7 @@ const TransactionDetailModal = ({
   onEdit,
 }) => {
   const { dispatch } = useAppContext()
+  const { showToast } = useToast()
 
   const handleDelete = () => {
     if (transaction.workItemId) {
@@ -26,10 +30,15 @@ const TransactionDetailModal = ({
       transaction.type === 'transfer'
         ? related.map((item) => item.id)
         : [transaction.id]
+    const attachmentsToRevoke = related.flatMap((item) => item.attachments || [])
+    if (attachmentsToRevoke.length) {
+      revokeAttachments(attachmentsToRevoke)
+    }
     dispatch({
       type: ACTIONS.DELETE_TRANSACTION,
       payload: ids,
     })
+    showToast({ type: 'success', title: 'Transaction deleted' })
     onClose()
   }
 
@@ -78,6 +87,14 @@ const TransactionDetailModal = ({
               {accountsMap[related[0].fromAccountId]?.name || '—'} →{' '}
               {accountsMap[related[0].toAccountId]?.name || '—'}
             </p>
+          </div>
+        ) : null}
+        {transaction.attachments?.length ? (
+          <div className="mt-4">
+            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-400">Attachments</p>
+            <div className="mt-3">
+              <AttachmentGallery attachments={transaction.attachments} />
+            </div>
           </div>
         ) : null}
         <div className="mt-6 flex flex-wrap gap-3">
